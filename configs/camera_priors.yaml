@@ -1,0 +1,41 @@
+# Camera Intrinsics Configuration for Robotics Navigation
+# Typical forward-facing monocular camera on an autonomous mobile robot (AMR)
+
+camera:
+  model: "pinhole"
+  image_width: 1280
+  image_height: 720
+  
+  # Focal lengths in pixels (fx, fy)
+  # For 1280x720 with ~60 deg horizontal FOV: fx = fy ~ 1100 px
+  fx: 1100.0
+  fy: 1100.0
+  
+  # Principal point (cx, cy) - optical center
+  cx: 640.0
+  cy: 360.0
+
+  # Camera mount extrinsics on robot
+  mount_height_m: 0.85     # Height of camera optical center above ground (meters)
+  pitch_angle_deg: 0.0     # Downward/upward tilt in degrees (0 = horizontal)
+
+# Real-world metric dimensions (Height, Width in meters) for target navigation classes
+# Based on standard MUTCD / industrial safety specifications
+object_priors:
+  traffic_cone:
+    height_m: 0.70         # Standard 28-inch traffic cone (~0.71m)
+    width_m: 0.38          # Base width (~15 inches)
+    ground_contact: true
+    aliases: ["cone", "traffic cone", "trafficcone"]
+
+  barrier:
+    height_m: 0.85         # Standard safety/construction water-filled or concrete barrier
+    width_m: 1.50          # Typical modular segment width
+    ground_contact: true
+    aliases: ["barrier", "traffic barrier", "construction barrier", "fence"]
+
+  stop_sign:
+    height_m: 0.75         # Standard 30-inch octagonal stop sign face
+    width_m: 0.75          # Octagon diameter
+    ground_contact: false  # Mounted on pole/wall, height from ground varies
+    aliases: ["stop sign", "stopsign"]

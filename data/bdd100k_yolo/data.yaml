@@ -1,0 +1,9 @@
+# BDD100K Navigation Targets YOLO Dataset
+path: C:/Users/Nakshatra/Desktop/ERIC Robotics/data/bdd100k_yolo
+train: images/train
+val: images/val
+
+names:
+  0: traffic_cone
+  1: barrier
+  2: stop_sign
