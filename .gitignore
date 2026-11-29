@@ -1,4 +1,4 @@
-# Python
+# Python virtual environment & cache
 __pycache__/
 *.py[cod]
 *$py.class
@@ -6,30 +6,23 @@ __pycache__/
 .Python
 env/
 venv/
-ENV/
-build/
-develop-eggs/
-dist/
-downloads/
-eggs/
-.eggs/
-lib/
-lib64/
-parts/
-sdist/
-var/
-wheels/
-*.egg-info/
-.installed.cfg
-*.egg
+.venv/
 
-# PyTorch / Ultralytics
-runs/
+# PyTorch & YOLO training checkpoints & outputs
 *.pt
+*.pth
+runs/
 *.onnx
-!models_optimized/yolo11_edge.onnx
 
-# Data & Outputs
-outputs/
+# Dataset archives & large local folders
+dataset/
+roboflow_annotated_dataset/
+*.zip
+*.tar
+*.gz
+
+# IDE & OS files
+.vscode/
+.idea/
 .DS_Store
 Thumbs.db

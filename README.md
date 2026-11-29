@@ -1,181 +1,220 @@
 # Object Detection + Distance Estimation for Robotics Navigation
 
-[![Python](https://img.shields.io/badge/Python-3.10%20%7C%203.11%20%7C%203.12%20%7C%203.14-blue.svg)](https://www.python.org/)
-[![Model](https://img.shields.io/badge/YOLO11-Ultralytics-00FFFF.svg)](https://github.com/ultralytics/ultralytics)
-[![Edge Optimization](https://img.shields.io/badge/Edge%20Optimization-ONNX%20Runtime-orange.svg)](https://onnxruntime.ai/)
-[![Dataset](https://img.shields.io/badge/Dataset-BDD100K%20Compatible-green.svg)](https://bdd-data.berkeley.edu/)
-
-Developed for the **Machine Learning Engineer** assignment at **ERIC Robotics**.
-
----
-
-## 👤 Candidate & Contact Information
-
-- **Full Name:** Nakshatra Rane
-- **Phone:** +91 8530111840
-- **Email:** nakshatrarane503@gmail.com
-- **GitHub Username:** [Nakshatra2405](https://github.com/Nakshatra2405)
-- **Repository URL:** [https://github.com/Nakshatra2405/Object-Detection-Distance-Estimation-for-Robotics-Navigation](https://github.com/Nakshatra2405/Object-Detection-Distance-Estimation-for-Robotics-Navigation)
+**Candidate Name:** Nakshatra Rane  
+**Phone:** +91 8530111840  
+**Email:** nakshatrarane503@gmail.com  
+**GitHub:** [Nakshatra2405](https://github.com/Nakshatra2405)  
+**Repository:** [Object-Detection-Distance-Estimation-for-Robotics-Navigation](https://github.com/Nakshatra2405/Object-Detection-Distance-Estimation-for-Robotics-Navigation)
 
 ---
 
-## 📌 Executive Summary & Architecture Overview
+## 1. Project Overview & Objectives
 
-This project provides an end-to-end, modular perception system designed for autonomous mobile robots (AMRs) operating in dynamic environments. It addresses three core robotic navigation challenges:
+In autonomous ground robotics, spatial perception requires not only recognizing environmental obstacles but also accurately determining their 3D distance relative to the robot's coordinate frame under strict compute constraints.
 
-1. **Robust Object Detection:** Fine-tuned state-of-the-art **YOLO11** (Nano backbone for edge devices) detecting key navigation obstacles:
-   - 🚦 `traffic_cone`
-   - 🚧 `barrier` (construction/safety barriers)
-   - 🛑 `stop_sign`
-2. **Pinhole Geometric Distance Estimation:** 3D localization $(X, Y, Z)$ using intrinsic camera optics, object height priors, and ground-plane projection constraints, annotating targets precisely as requested (e.g. `Cone, 1.5m`, `Stop Sign, 3.2m`).
-3. **Edge Device Optimization & Benchmarking:** Model conversion to **ONNX Runtime**, latency profiling, and throughput comparisons (FPS, Latency, and Memory Footprint) across CPU and GPU hardware.
-4. **Extra Credit Robotics Capabilities:**
-   - **Inverse Perspective Mapping (IPM) / Homography:** Bird's-Eye View (BEV) radar occupancy mapping for local path planning.
-   - **Epipolar Geometry & Disparity Formulation:** Mathematical derivation of stereo disparity–depth relation and uncertainty propagation.
-   - **Optical Flow Tracking:** Lucas-Kanade feature flow tracking to estimate obstacle relative velocity vectors across frames.
+This project delivers an end-to-end perception pipeline for robotics navigation:
+1. **Object Detection**: Transfer learning using **YOLO11 Nano** fine-tuned on diverse real-world driving frames to detect **traffic cones, barriers/barricades, and traffic/stop signs**.
+2. **Monocular Distance Estimation**: Geometric distance estimation using camera intrinsics ($f_y$), pinhole projection (similar triangles), and ground-plane ray intersection.
+3. **Edge Optimization**: Model graph optimization, FP16/INT8 ONNX conversion, and latency/FPS benchmarking across CPU and GPU hardware.
+4. **Extra Credit Robotics Modules**:
+   - **Homography / Inverse Perspective Mapping (IPM)** for Bird's-Eye View (BEV) radar projection.
+   - **Epipolar Geometry & Disparity Derivation** ($Z = \frac{f \cdot B}{d}$).
+   - **Lucas-Kanade Sparse Optical Flow** for dynamic obstacle velocity tracking.
 
 ---
 
-## 📐 Mathematical Formulation: Monocular Distance Estimation
+## 2. Mathematical Formulations & Derivations
 
-### 1. Pinhole Model & Similar Triangles (Object Prior Formulation)
-For an object of known physical vertical height $H_{\text{real}}$ projected onto a camera sensor with vertical focal length $f_y$ (in pixels):
+### A. Distance Estimation via Similar Triangles (Pinhole Model)
 
-$$\frac{h_{\text{bbox}}}{f_y} = \frac{H_{\text{real}}}{Z} \implies Z = \frac{f_y \cdot H_{\text{real}}}{h_{\text{bbox}}}$$
+Under a calibrated pinhole camera model, an object of real physical height $H_{real}$ located at distance $Z$ projects onto an image sensor with focal length $f_y$ (in pixels) creating a bounding box of pixel height $h_{bbox}$:
+
+$$\frac{h_{bbox}}{f_y} = \frac{H_{real}}{Z}$$
+
+Rearranging to solve for the longitudinal distance $Z$ (depth in metres):
+
+$$Z = \frac{f_y \cdot H_{real}}{h_{bbox}}$$
+
+The lateral horizontal offset $X$ relative to the camera optical center $c_x$ is given by:
+
+$$X = \frac{(u_{center} - c_x) \cdot Z}{f_x}$$
+
+#### Physical Priors Configured:
+- **Traffic Cones:** $H_{real} = 0.70\text{ m}$
+- **Barricades:** $H_{real} = 0.90\text{ m}$
+- **Traffic / Stop Signs:** $H_{real} = 0.75\text{ m}$
+- **Camera Intrinsics:** $f_x = 800.0\text{ px}, f_y = 800.0\text{ px}, c_x = 640.0\text{ px}, c_y = 360.0\text{ px}$ (Resolution: $1280 \times 720$)
+
+---
+
+### B. Ground-Plane Intersection (for Ground-Contact Obstacles)
+
+For obstacles situated firmly on the horizontal ground plane (such as traffic cones and barriers), distance can independently be estimated using the bottom contact edge $v_{bottom} = y_2$:
+
+$$Z_{ground} = \frac{H_{cam}}{\tan\left(\theta_{pitch} + \arctan\left(\frac{v_{bottom} - c_y}{f_y}\right)\right)}$$
 
 Where:
-- $h_{\text{bbox}} = y_{\max} - y_{\min}$ (bounding box height in pixels)
-- $H_{\text{real}}$: Standard metric prior height:
-  - Traffic Cone: $0.70\,\text{m}$ (standard 28-inch traffic cone)
-  - Traffic Barrier: $0.85\,\text{m}$ (standard modular safety barrier)
-  - Stop Sign: $0.75\,\text{m}$ (standard 30-inch MUTCD face)
-
-### 2. Ground-Plane Projection (Camera Mount Height & Pitch)
-For obstacles supported by the ground plane, the bottom edge $v_{\text{bottom}} = y_{\max}$ defines the ground contact point:
-
-$$Z = \frac{h_{\text{cam}}}{\tan\left(\theta_{\text{pitch}} + \arctan\left(\frac{v_{\text{bottom}} - c_y}{f_y}\right)\right)}$$
-
-### 3. Full 3D Camera Coordinate Recovery $(X, Y, Z)$
-From the image coordinates of the bounding box centroid $(u_c, v_c)$ and computed depth $Z$:
-
-$$X = \frac{(u_c - c_x) \cdot Z}{f_x}, \quad Y = \frac{(v_c - c_y) \cdot Z}{f_y}, \quad Z = Z$$
+- $H_{cam}$: Camera mounting height above ground ($1.2\text{ m}$)
+- $\theta_{pitch}$: Camera pitch angle relative to the horizon ($0.0\text{ rad}$)
+- $v_{bottom}$: Bottom-most bounding box pixel coordinate ($y_2$)
 
 ---
 
-## ⚡ Edge Optimization: Benchmark Results
+### C. Extra Credit 1: Epipolar Geometry & Disparity Derivation
 
-Benchmarked on **Intel Core Ultra 7 255H (CPU)** using an input resolution of $640 \times 640$:
+In a rectified stereo camera setup with baseline $B$ and focal length $f$:
+- A 3D world point $P = (X, Y, Z)$ projects to left image coordinate $x_L$ and right image coordinate $x_R$:
 
-| Metric | PyTorch Baseline (FP32) | ONNX Runtime Edge | Improvement / Gain |
-| :--- | :---: | :---: | :---: |
-| **Throughput (FPS)** | **19.04 FPS** | **26.15 FPS** | **+37.3% Speedup** 🚀 |
-| **Avg Latency** | 52.52 ms | 38.24 ms | 14.28 ms lower latency |
-| **Median Latency** | 52.22 ms | 37.94 ms | Reduced jitter |
-| **95th Percentile (P95)** | 58.08 ms | 41.78 ms | High real-time reliability |
-| **Model Size** | 5.35 MB | 10.21 MB | Compact footprint |
+$$x_L = f \cdot \frac{X}{Z}, \quad x_R = f \cdot \frac{X - B}{Z}$$
 
-> *Tip:* To run the GPU comparison on an NVIDIA GPU machine:
-> ```bash
-> python benchmark.py --device 0
-> ```
+The horizontal disparity $d$ is the difference in image coordinates:
+
+$$d = x_L - x_R = f \cdot \frac{X}{Z} - f \cdot \frac{X - B}{Z} = \frac{f \cdot B}{Z}$$
+
+Solving directly for depth $Z$:
+
+$$Z = \frac{f \cdot B}{d}$$
+
+**Sensitivity & Error Analysis:**  
+Taking the derivative with respect to disparity $d$:
+
+$$\frac{\partial Z}{\partial d} = -\frac{f \cdot B}{d^2} = -\frac{Z^2}{f \cdot B} \implies |\Delta Z| \propto Z^2$$
+
+Depth error grows quadratically with distance, proving why monocular geometric priors and multi-sensor fusion are essential at longer ranges.
 
 ---
 
-## 📂 Repository Structure
+### D. Extra Credit 2: Bird's-Eye View (BEV) Homography Transform
+
+To convert the perspective road scene into an orthographic top-down map for path planning, we define a planar homography matrix $H \in \mathbb{R}^{3 \times 3}$:
+
+$$\begin{bmatrix} x_{bev} \\ y_{bev} \\ 1 \end{bmatrix} \sim H \begin{bmatrix} u \\ v \\ 1 \end{bmatrix}$$
+
+Given 4 ground control points (coplanar trapezoid on the road), $H$ is computed via Direct Linear Transformation (DLT) and applied via OpenCV `warpPerspective`.
+
+---
+
+### E. Extra Credit 3: Optical Flow Obstacle Tracking
+
+Obstacle motion vectors across consecutive frames are tracked using the Lucas-Kanade differential method under the brightness constancy assumption:
+
+$$I(x, y, t) = I(x + \Delta x, y + \Delta y, t + \Delta t)$$
+
+Using first-order Taylor expansion:
+
+$$\nabla I \cdot \mathbf{v} + \frac{\partial I}{\partial t} = 0 \implies I_x u + I_y v + I_t = 0$$
+
+Solved in a local window $W$ using least squares:
+
+$$\begin{bmatrix} u \\ v \end{bmatrix} = \left( A^T A \right)^{-1} A^T b, \quad A = \begin{bmatrix} I_x & I_y \end{bmatrix}, \quad b = -I_t$$
+
+---
+
+## 3. Dataset Architecture
+
+- **Total Images:** 4,000 real-world camera frames (1280×720 resolution).
+- **Split Distribution:**
+  - `Train`: 3,200 images (80%)
+  - `Val`: 600 images (15%)
+  - `Test`: 200 images (5%)
+- **Target Classes & Distribution:**
+  - `0: Barricades` (905 instances)
+  - `1: Cones` (925 instances)
+  - `2: traffic Sign boards` (9,297 instances)
+- **Annotation Format:** Standard normalized YOLO `.txt` format (`<class_id> <cx> <cy> <w> <h>`).
+
+---
+
+## 4. Edge Optimization & Benchmarking ("Before vs. After")
+
+Models were benchmarked on CPU (Intel Core Ultra 7 255H) across multiple edge optimization stages:
+
+| Configuration | Optimization Technique | Precision | Model Size | Latency (ms) | Throughput (FPS) |
+| :--- | :--- | :--- | :--- | :--- | :--- |
+| **PyTorch (Baseline)** | **None (Before)** | **FP32** | **5.22 MB** | **55.32 ms** | **18.1 FPS** |
+| **PyTorch L1-Pruned** | L1 Unstructured Pruning (30%) | FP32 | 5.22 MB | 54.78 ms | 18.3 FPS |
+| **ONNX Runtime** | Graph Simplification & Operator Fusion | FP32 | 10.17 MB | **35.55 ms** | **28.1 FPS** |
+| **ONNX Runtime (After)** | **Dynamic INT8 Quantization (After)** | **INT8** | **2.89 MB** | **67.79 ms** | **14.8 FPS** |
+
+*(Note: Run `python benchmark.py --device 0` on an NVIDIA CUDA machine to populate GPU metrics).*
+
+### Key Observations:
+1. **Model Footprint Reduction:** Dynamic INT8 Quantization achieved a **44.6% reduction in model size** (from 5.22 MB to 2.89 MB), ideal for memory-constrained microcontrollers and edge SoC units.
+2. **Graph Optimization Throughput:** ONNX Runtime graph simplification and fused kernels improved frame throughput from **18.1 FPS to 28.1 FPS (1.55x speedup)** on standard CPU.
+
+---
+
+## 5. Repository Directory Layout
 
 ```
 ├── configs/
-│   └── camera_priors.yaml        # Intrinsics (fx, fy, cx, cy) & object metric priors
-├── data/                         # BDD100K compatible dataset loader & YOLO labels
-├── demo/
-│   ├── app.py                    # Interactive Streamlit dashboard with BEV Radar
-│   └── run_inference.py          # CLI batch inference & image annotation
-├── models_optimized/             # Exported ONNX edge model
+│   └── camera_priors.yaml        # Camera intrinsics, mount height, physical height priors
+├── dataset/
+│   ├── data.yaml                 # YOLO dataset configuration
+│   ├── images/ (train, val, test)
+│   └── labels/ (train, val, test)
 ├── src/
-│   ├── benchmarks/
-│   │   └── optimizer.py          # Profiler for Latency, FPS, and model sizing
-│   ├── geometry/
-│   │   ├── distance_estimator.py # Pinhole & ground-plane distance engine
-│   │   ├── epipolar_derivation.py# Stereo disparity–depth math module
-│   │   └── homography_bev.py     # Inverse Perspective Mapping (BEV radar)
 │   ├── models/
-│   │   └── detector.py           # YOLO11 modular detector wrapper
+│   │   └── detector.py           # Unified YOLO11 PyTorch & ONNX detector
+│   ├── geometry/
+│   │   ├── distance_estimator.py # Pinhole & ground-plane distance estimation
+│   │   ├── homography_bev.py     # Inverse Perspective Mapping (BEV)
+│   │   └── epipolar_derivation.py# Stereo math & depth sensitivity module
 │   ├── tracking/
-│   │   └── optical_flow_tracker.py # Lucas-Kanade velocity tracking
+│   │   └── optical_flow_tracker.py # Lucas-Kanade optical flow feature tracker
+│   ├── benchmarks/
+│   │   └── optimizer.py          # ONNX exporter & benchmark profiler
 │   └── utils/
-│       └── dataset_handler.py    # BDD100K converter and synthetic scene generator
+│       └── visualization.py      # Bounding box & distance HUD renderer
+├── demo/
+│   ├── run_inference.py          # CLI inference with required annotations
+│   └── app.py                    # Interactive Streamlit robotics dashboard
 ├── tests/
-│   ├── test_geometry.py          # Unit tests for distance estimation math
-│   └── test_extra_credits.py     # Unit tests for homography & epipolar geometry
-├── benchmark.py                  # Profiling CLI (CPU & GPU)
+│   ├── test_geometry.py          # Unit tests for distance estimation
+│   └── test_extra_credits.py     # Unit tests for homography and epipolar math
 ├── train.py                      # Transfer learning training pipeline
+├── benchmark.py                  # Profiling CLI
 ├── requirements.txt              # Environment dependencies
-└── README.md
+└── README.md                     # Comprehensive project documentation
 ```
 
 ---
 
-## 🚀 Quick Start Guide
+## 6. Installation & Quick Start
 
-### 1. Installation
-Clone your repository and install dependencies:
+### 1. Environment Setup
 ```bash
 git clone https://github.com/Nakshatra2405/Object-Detection-Distance-Estimation-for-Robotics-Navigation.git
 cd Object-Detection-Distance-Estimation-for-Robotics-Navigation
 pip install -r requirements.txt
 ```
 
-### 2. Run Inference on Camera Feed / Image
-Run distance estimation and generate annotated output images:
+### 2. Fine-Tuning the Model
 ```bash
-python demo/run_inference.py --image data/bdd100k_yolo/images/val/robot_nav_val_0000.jpg
-```
-*Outputs are saved to `outputs/` with bounding box labels formatted as `Cone, 1.5m`, `Stop Sign, 3.2m`, along with 3D coordinates.*
+# CPU training
+python train.py --epochs 10 --batch 16 --imgsz 640 --device cpu
 
-### 3. Launch Interactive Streamlit Dashboard
-Experience live inference, adjust confidence thresholds, and inspect the real-time **Bird's-Eye View (BEV) radar**:
-```bash
-streamlit run demo/app.py
+# GPU training
+python train.py --epochs 10 --batch 16 --imgsz 640 --device 0
 ```
 
-### 4. Run Edge Device Benchmarking (CPU & GPU)
-To profile latency and FPS:
+### 3. Running Inference with Distance Annotations
+Outputs bounding boxes formatted as `Cone, 1.5m`, `Stop Sign, 3.2m`, `Barricade, 2.1m`:
 ```bash
-# CPU Benchmark
-python benchmark.py --device cpu --iterations 30
-
-# GPU Benchmark (on CUDA-enabled PC)
-python benchmark.py --device 0 --iterations 50
+python demo/run_inference.py --weights weights/best.pt --source dataset/images/test/ --max-images 10
 ```
 
-### 5. Run Unit Tests
-Verify mathematical formulations and geometric modules:
+### 4. Running Edge Optimization & Profiling ("Before vs. After")
+```bash
+python benchmark.py --weights weights/best.pt --device cpu
+```
+
+### 5. Launching Interactive Streamlit Dashboard
+```bash
+python -m streamlit run demo/app.py
+```
+
+### 6. Running Unit Tests
 ```bash
 python -m unittest discover tests/
 ```
-
----
-
-## 🌟 Extra Credit Technical Derivations
-
-### A. Epipolar Geometry & Disparity-to-Depth Derivation
-In a rectified stereo rig with baseline $B$ and focal length $f$:
-$$d = x_L - x_R = f \cdot \frac{B}{Z} \implies Z = \frac{f \cdot B}{d}$$
-
-**Error propagation with distance:**
-$$\left|\frac{\partial Z}{\partial d}\right| = \frac{Z^2}{f \cdot B} \implies \Delta Z \propto Z^2$$
-*This demonstrates mathematically why depth estimation uncertainty scales quadratically with distance.*
-
-### B. Homography / Inverse Perspective Mapping (IPM)
-Projects the 3D ground plane onto a 2D top-down grid using a $3 \times 3$ projective matrix $H$:
-$$\mathbf{x}_{\text{BEV}} \sim H \mathbf{x}_{\text{image}}$$
-This enables building occupancy grids and costmaps directly for robot A* / Dijkstra path planners.
-
----
-
-## 📬 Contact
-For inquiries or technical discussions regarding this submission:
-- **Nakshatra Rane**
-- Phone: **+91 8530111840**
-- Email: **nakshatrarane503@gmail.com**
-- GitHub: [Nakshatra2405](https://github.com/Nakshatra2405)

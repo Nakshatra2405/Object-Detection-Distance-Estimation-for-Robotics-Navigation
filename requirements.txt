@@ -1,11 +1,16 @@
+# Core Deep Learning & Computer Vision
 ultralytics>=8.3.0
 torch>=2.0.0
 torchvision>=0.15.0
 opencv-python>=4.8.0
 numpy>=1.24.0
 pyyaml>=6.0
-onnx>=1.15.0
-onnxruntime>=1.17.0
-streamlit>=1.30.0
+
+# Edge Optimization & ONNX Runtime
+onnx>=1.14.0
+onnxruntime>=1.16.0
+
+# Demo & Interactive Visualization
+streamlit>=1.28.0
 matplotlib>=3.7.0
-pillow>=10.0.0
+pillow>=9.5.0

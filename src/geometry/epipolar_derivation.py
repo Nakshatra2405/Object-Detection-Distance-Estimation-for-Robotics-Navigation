@@ -1,51 +1,102 @@
 """
-Epipolar Geometry and Disparity-Depth Derivation for Stereo Robotics Navigation.
-Provides rigorous mathematical formulation and reference implementation.
+src/geometry/epipolar_derivation.py
+-----------------------------------
+Epipolar Geometry, Stereo Disparity, and Depth Derivation.
+
+Provides:
+1. Mathematical derivation and simulation for stereo disparity-to-depth:
+       Z = (f * B) / d
+2. Disparity sensitivity and depth error propagation:
+       |dZ| = (Z^2 / (f * B)) * |dd|
+3. Comparison between stereo disparity depth and monocular pinhole priors.
 """
 
+from __future__ import annotations
+
+from dataclasses import dataclass
+from typing import Dict, List, Tuple
 import numpy as np
 
 
-class StereoDepthModel:
+@dataclass
+class StereoEstimate:
+    """Stereo estimation output."""
+    disparity_px: float
+    depth_m: float
+    error_sensitivity_m: float  # Absolute depth error per 1-pixel disparity error
+
+
+class EpipolarGeometryDerivation:
     """
-    Epipolar Geometry Formulation:
-    -----------------------------
-    For a calibrated rectified stereo camera pair with baseline B and focal length f:
-    
-    1. Left optical center: O_L = (0, 0, 0)
-    2. Right optical center: O_R = (B, 0, 0)
-    3. Projection:
-         x_L = f * (X / Z)
-         x_R = f * ((X - B) / Z)
-    
-    4. Disparity (d):
-         d = x_L - x_R = f * (B / Z)
-    
-    5. Depth (Z):
-         Z = (f * B) / d
+    Epipolar Geometry and Depth Estimation engine.
+
+    Parameters
+    ----------
+    focal_length_px : float
+        Camera focal length in pixels (f).
+    baseline_m : float
+        Inter-camera distance (baseline B) in metres.
     """
 
-    def __init__(self, focal_length_px: float = 1100.0, baseline_m: float = 0.20):
-        self.f = focal_length_px
-        self.B = baseline_m
+    def __init__(self, focal_length_px: float = 800.0, baseline_m: float = 0.20) -> None:
+        self.f = float(focal_length_px)
+        self.B = float(baseline_m)
 
     def disparity_to_depth(self, disparity_px: float) -> float:
-        """Computes depth Z from horizontal disparity d."""
-        if disparity_px <= 0.01:
-            return float("inf")
+        """
+        Computes 3D depth Z from disparity d.
+
+        Derivation:
+            Left projection:  x_L = f * (X / Z)
+            Right projection: x_R = f * ((X - B) / Z)
+            Disparity:        d = x_L - x_R = f * B / Z
+            => Z = (f * B) / d
+        """
+        if disparity_px <= 0.0:
+            raise ValueError("Disparity must be strictly positive (object must be in front of cameras).")
         return (self.f * self.B) / disparity_px
 
     def depth_to_disparity(self, depth_m: float) -> float:
-        """Computes expected disparity d for a known depth Z."""
-        if depth_m <= 0.01:
-            return float("inf")
+        """Inverse: computes expected disparity for a given depth Z."""
+        if depth_m <= 0.0:
+            raise ValueError("Depth must be strictly positive.")
         return (self.f * self.B) / depth_m
 
-    def depth_uncertainty(self, depth_m: float, disparity_err_px: float = 0.5) -> float:
+    def depth_error_sensitivity(self, depth_m: float, delta_disparity_px: float = 1.0) -> float:
         """
-        Derivation of depth error propagation:
-            dZ/dd = - (f * B) / (d^2) = - (Z^2) / (f * B)
-            |delta_Z| = (Z^2 / (f * B)) * delta_d
-        Illustrates why stereo depth error grows quadratically with distance.
+        Error propagation analysis:
+            dZ/dd = - (f * B) / d^2 = - Z^2 / (f * B)
+            => |delta_Z| approx (Z^2 / (f * B)) * |delta_d|
+
+        Shows that depth error grows quadratically (Z^2) with distance.
         """
-        return (depth_m ** 2 / (self.f * self.B)) * disparity_err_px
+        return ((depth_m**2) / (self.f * self.B)) * delta_disparity_px
+
+    def compute_stereo_estimate(self, disparity_px: float) -> StereoEstimate:
+        """Full stereo estimate with uncertainty propagation."""
+        z = self.disparity_to_depth(disparity_px)
+        sensitivity = self.depth_error_sensitivity(z, delta_disparity_px=1.0)
+        return StereoEstimate(
+            disparity_px=round(disparity_px, 2),
+            depth_m=round(z, 2),
+            error_sensitivity_m=round(sensitivity, 3),
+        )
+
+    def generate_depth_disparity_curve(
+        self,
+        min_depth: float = 1.0,
+        max_depth: float = 30.0,
+        steps: int = 50,
+    ) -> Dict[str, np.ndarray]:
+        """
+        Generates curve data for plotting depth vs. disparity and error bounds.
+        """
+        depths = np.linspace(min_depth, max_depth, steps)
+        disparities = np.array([self.depth_to_disparity(z) for z in depths])
+        errors = np.array([self.depth_error_sensitivity(z, 1.0) for z in depths])
+
+        return {
+            "depth_m": depths,
+            "disparity_px": disparities,
+            "error_per_px_m": errors,
+        }

@@ -1,126 +1,120 @@
 """
-Comprehensive Pipeline Demo for ERIC Robotics Assignment.
-Performs:
-1. Object detection on navigation camera feed (YOLO11)
-2. Monocular distance estimation (Pinhole & Object Priors)
-3. Visual annotation format: "Cone, 1.5m", "Stop Sign, 3.2m"
-4. Generates output annotated images in outputs/
+demo/run_inference.py
+---------------------
+Runs end-to-end perception (Object Detection + Geometric Distance Estimation)
+on single images, directories, or video streams.
+
+Annotates bounding boxes matching the exact assignment specification:
+    "Cone, 1.5m"
+    "Stop Sign, 3.2m"
+    "Barricade, 2.1m"
+
+Usage:
+    python demo/run_inference.py --weights weights/best.pt --source dataset/images/test/ --max-images 10
 """
 
-import os
+import argparse
 import sys
 from pathlib import Path
 
-# Add project root to path
+# Add project root to sys.path
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
-import argparse
-import yaml
 import cv2
-import numpy as np
-
 from src.models.detector import RoboticsDetector
-from src.geometry.distance_estimator import DistanceEstimator
+from src.utils.visualization import draw_detections
 
 
-def run_pipeline(
-    image_path: str,
-    model_path: str = "yolo11n.pt",
+def run_inference(
+    weights: str = "weights/best.pt",
+    source: str = "dataset/images/test/",
+    output_dir: str = "runs/inference_output",
     config_path: str = "configs/camera_priors.yaml",
-    output_dir: str = "outputs"
+    conf_threshold: float = 0.25,
+    distance_method: str = "similar_triangles",
+    device: str = "cpu",
+    max_images: int = 15,
 ):
-    Path(output_dir).mkdir(parents=True, exist_ok=True)
+    print("=" * 65)
+    print("🤖 ERIC Robotics: End-to-End Perception & Distance Estimation")
+    print(f"  • Model:            {weights}")
+    print(f"  • Input Source:     {source}")
+    print(f"  • Output Directory: {output_dir}")
+    print(f"  • Distance Method:  {distance_method}")
+    print(f"  • Conf Threshold:   {conf_threshold}")
+    print(f"  • Device:           {device}")
+    print("=" * 65)
 
-    # Load configuration
-    with open(config_path, "r") as f:
-        config = yaml.safe_load(f)
+    detector = RoboticsDetector(
+        weights=weights,
+        config_path=config_path,
+        conf_threshold=conf_threshold,
+        device=device,
+    )
 
-    estimator = DistanceEstimator(config)
-    detector = RoboticsDetector(model_path=model_path, conf_threshold=0.20)
+    out_path = Path(output_dir)
+    out_path.mkdir(parents=True, exist_ok=True)
 
-    # Read image
-    img = cv2.imread(image_path)
-    if img is None:
-        raise FileNotFoundError(f"Could not load image at {image_path}")
+    src_path = Path(source)
+    if src_path.is_file():
+        image_files = [src_path]
+    elif src_path.is_dir():
+        valid_exts = {".jpg", ".jpeg", ".png", ".bmp"}
+        image_files = [p for p in src_path.iterdir() if p.suffix.lower() in valid_exts]
+        if max_images > 0:
+            image_files = image_files[:max_images]
+    else:
+        raise FileNotFoundError(f"Source path '{source}' not found.")
 
-    h, w, _ = img.shape
-    detections = detector.predict(img)
-    print(f"[Pipeline] Found {len(detections)} candidate detections.")
+    print(f"\nProcessing {len(image_files)} image(s)...")
 
-    # Color palette
-    colors = {
-        "traffic_cone": (0, 140, 255),  # Orange
-        "barrier": (0, 0, 220),         # Red
-        "stop_sign": (50, 50, 255),      # Bright Red
-    }
-    default_color = (0, 255, 0)
+    total_detections = 0
+    for i, img_file in enumerate(image_files, 1):
+        img = cv2.imread(str(img_file))
+        if img is None:
+            continue
 
-    results_summary = []
+        detections = detector.predict(img, distance_method=distance_method)
+        total_detections += len(detections)
 
-    for det in detections:
-        cls_name = det["class_name"]
-        bbox = det["bbox"]
-        conf = det["confidence"]
+        annotated_img = draw_detections(img, detections)
 
-        # Run distance estimation
-        est = estimator.estimate(cls_name, bbox)
-        annotation = est["annotation"]  # e.g., "Cone, 1.5m"
-        depth_m = est["depth_m"]
-        x, y, z = est["coords_3d"]
+        save_file = out_path / f"annotated_{img_file.name}"
+        cv2.imwrite(str(save_file), annotated_img)
 
-        results_summary.append({
-            "class": cls_name,
-            "confidence": conf,
-            "annotation": annotation,
-            "depth_m": depth_m,
-            "3D_coords": (x, y, z),
-            "bbox": bbox
-        })
+        # Print console summary
+        det_summary = [d["annotation_text"] for d in detections]
+        summary_str = ", ".join(det_summary) if det_summary else "No obstacles"
+        print(f"[{i:02d}/{len(image_files):02d}] {img_file.name[:30]:30s} -> Found: {summary_str}")
 
-        # Draw bounding box & annotation
-        x1, y1, x2, y2 = map(int, bbox)
-        color = colors.get(cls_name, default_color)
-
-        cv2.rectangle(img, (x1, y1), (x2, y2), color, 2)
-
-        # Label background pill
-        label_text = f"{annotation} ({conf:.2f})"
-        font_scale = 0.6
-        thickness = 2
-        (tw, th), baseline = cv2.getTextSize(label_text, cv2.FONT_HERSHEY_SIMPLEX, font_scale, thickness)
-        
-        cv2.rectangle(img, (x1, max(0, y1 - th - 8)), (x1 + tw + 6, max(0, y1)), color, -1)
-        cv2.putText(
-            img,
-            label_text,
-            (x1 + 3, max(th + 2, y1 - 4)),
-            cv2.FONT_HERSHEY_SIMPLEX,
-            font_scale,
-            (255, 255, 255),
-            thickness
-        )
-
-        # Optional: Print 3D coordinate tag at base
-        coord_text = f"X:{x:+.1f}m Z:{z:.1f}m"
-        cv2.putText(img, coord_text, (x1, y2 + 18), cv2.FONT_HERSHEY_SIMPLEX, 0.45, (220, 220, 220), 1)
-
-    # Save result
-    out_filename = Path(image_path).stem + "_annotated.jpg"
-    out_path = Path(output_dir) / out_filename
-    cv2.imwrite(str(out_path), img)
-    print(f"[Pipeline] Annotated image saved to: {out_path}")
-
-    return results_summary, str(out_path)
+    print("\n" + "=" * 65)
+    print(f"✅ Inference Complete! Processed {len(image_files)} images, found {total_detections} obstacles.")
+    print(f"📁 Annotated frames saved to: {out_path.resolve()}")
+    print("=" * 65)
 
 
 if __name__ == "__main__":
-    parser = argparse.ArgumentParser(description="ERIC Robotics - Object Detection & Distance Estimation")
-    parser.add_argument("--image", type=str, default="data/bdd100k_yolo/images/val/robot_nav_val_0000.jpg")
-    parser.add_argument("--model", type=str, default="yolo11n.pt")
+    parser = argparse.ArgumentParser(description="Run Robotics Detection & Distance Estimation")
+    parser.add_argument("--weights", type=str, default="weights/best.pt", help="Path to model weights (.pt or .onnx)")
+    parser.add_argument("--source", type=str, default="dataset/images/test/", help="Image file or directory")
+    parser.add_argument("--output", type=str, default="runs/inference_output", help="Output directory")
+    parser.add_argument("--config", type=str, default="configs/camera_priors.yaml", help="Camera priors config")
+    parser.add_argument("--conf", type=float, default=0.25, help="Confidence threshold")
+    parser.add_argument("--method", type=str, default="similar_triangles", choices=["similar_triangles", "ground_plane"], help="Distance estimation method")
+    parser.add_argument("--device", type=str, default="cpu", help="Device ('cpu' or '0')")
+    parser.add_argument("--max-images", type=int, default=10, help="Maximum images to process")
+
     args = parser.parse_args()
 
-    results, saved_path = run_pipeline(args.image, model_path=args.model)
-    for r in results:
-        print(f" -> Detected: {r['annotation']} | Confidence: {r['confidence']} | 3D: {r['3D_coords']}")
+    run_inference(
+        weights=args.weights,
+        source=args.source,
+        output_dir=args.output,
+        config_path=args.config,
+        conf_threshold=args.conf,
+        distance_method=args.method,
+        device=args.device,
+        max_images=args.max_images,
+    )

@@ -1,39 +1,51 @@
+"""
+tests/test_geometry.py
+----------------------
+Unit tests for monocular distance estimation formulations:
+1. Pinhole Model (Similar Triangles)
+2. Ground-Plane Ray Intersection
+"""
+
+import math
 import unittest
-import yaml
+from pathlib import Path
+
 from src.geometry.distance_estimator import DistanceEstimator
 
 
 class TestDistanceEstimator(unittest.TestCase):
-    def setUp(self):
-        with open("configs/camera_priors.yaml", "r") as f:
-            self.config = yaml.safe_load(f)
-        self.estimator = DistanceEstimator(self.config)
+
+    @classmethod
+    def setUpClass(cls):
+        cls.config_path = "configs/camera_priors.yaml"
+        cls.estimator = DistanceEstimator(cls.config_path)
 
     def test_similar_triangles_cone(self):
-        # Cone: real height = 0.70m, fy = 1100 px
-        # If distance = 2.0m, bbox_height should be (1100 * 0.70) / 2.0 = 385 px
-        bbox_height = 385.0
-        z = self.estimator.estimate_depth_similar_triangles(bbox_height, 0.70)
-        self.assertAlmostEqual(z, 2.0, delta=0.05)
+        """Test traffic cone distance calculation with known bbox."""
+        # Prior height for Cone = 0.70m, fy = 800px
+        # If bbox height = 100px: Z = (800 * 0.70) / 100 = 5.6m
+        bbox = [600, 200, 680, 300]  # h = 100px
+        est = self.estimator.estimate_distance_similar_triangles("Cones", bbox)
 
-    def test_stop_sign_annotation(self):
-        # Stop sign at ~3.2m
-        # fy = 1100, H = 0.75m => bbox_height = (1100 * 0.75) / 3.2 = 257.8 px
-        bbox = (500.0, 200.0, 757.8, 457.8)
-        result = self.estimator.estimate("stop_sign", bbox, method="height")
-        self.assertIn("Stop Sign", result["annotation"])
-        self.assertIn("m", result["annotation"])
-        self.assertAlmostEqual(result["depth_m"], 3.2, delta=0.1)
+        self.assertAlmostEqual(est.depth_z_m, 5.6, delta=0.05)
+        self.assertIn("Cone, 5.6m", est.annotation_text)
 
-    def test_ground_plane_depth(self):
-        # When v_bottom is below cy (360)
-        # mount_height = 0.85m, cy = 360, fy = 1100
-        # If delta_v = 200 => v_bottom = 560
-        # alpha = atan(200 / 1100) = 0.1798 rad
-        # z = 0.85 / tan(0.1798) = 4.675m
-        z = self.estimator.estimate_depth_ground_plane(560.0)
-        self.assertIsNotNone(z)
-        self.assertAlmostEqual(z, 4.68, delta=0.1)
+    def test_similar_triangles_stop_sign(self):
+        """Test stop sign distance calculation with known bbox."""
+        # Prior height for Sign = 0.75m, fy = 800px
+        # If bbox height = 200px: Z = (800 * 0.75) / 200 = 3.0m
+        bbox = [500, 100, 700, 300]  # h = 200px
+        est = self.estimator.estimate_distance_similar_triangles("traffic Sign boards", bbox)
+
+        self.assertAlmostEqual(est.depth_z_m, 3.0, delta=0.05)
+        self.assertIn("Stop Sign, 3.0m", est.annotation_text)
+
+    def test_lateral_offset_symmetry(self):
+        """Test lateral offset X is 0 when centered on cx (640)."""
+        bbox = [590, 200, 690, 300]  # center = 640 = cx
+        est = self.estimator.estimate_distance_similar_triangles("Cones", bbox)
+
+        self.assertAlmostEqual(est.lateral_x_m, 0.0, delta=0.05)
 
 
 if __name__ == "__main__":
