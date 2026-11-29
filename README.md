@@ -144,7 +144,32 @@ Models were benchmarked on CPU (Intel Core Ultra 7 255H) across multiple edge op
 
 ---
 
-## 5. Repository Directory Layout
+## 5. Strategies to Further Improve Model Performance
+
+While our fine-tuned YOLO11n achieves solid detection and distance estimation, several targeted methodologies can further boost detection accuracy, precision, recall, and distance reliability:
+
+### A. Data-Centric Improvements
+1. **Larger & More Balanced Training Corpora:**
+   - Expanding the dataset from 4,000 to 15,000+ annotated frames will provide higher feature diversity across challenging environmental conditions (night driving, fog, direct headlight/sun glare, heavy rain).
+   - Re-balancing class ratios: While traffic sign boards have ~9,200 instances, barricades and cones currently have ~900 instances each. Collecting or synthesizing additional instances of underrepresented classes reduces class imbalance bias and improves per-class average precision ($mAP_{cone}, mAP_{barricade}$).
+2. **Hard Negative Mining:**
+   - Actively collecting background road images containing objects that mimic cones or barricades (e.g., orange trash bins, road markers, fire hydrants) reduces false positive detections and improves overall precision.
+3. **Multi-Scale Real-World Augmentation:**
+   - Incorporating copy-paste augmentation, weather degradation filters (synthetic rain/snow), and random perspective transformations forces the model to learn invariant geometric contours.
+
+### B. Architectural & Algorithmic Improvements
+1. **Backbone Scaling:**
+   - Scaling up from **YOLO11n (Nano - 2.6M params)** to **YOLO11s (Small - 9.4M params)** or **YOLO11m (Medium - 20.1M params)** yields higher feature representation capacity, typically improving $mAP@50-95$ by 6–12% at the cost of higher latency.
+2. **High-Resolution Inference ($imgsz=1280$):**
+   - Objects at distances $>15\text{ m}$ appear very small in a $640\times 640$ resized image ($<10\text{ px}$ height). Running inference at native sensor resolution ($1280\times 720$) significantly improves recall for distant cones and signs.
+3. **Hyperparameter Evolution:**
+   - Running genetic algorithm hyperparameter tuning over 100 iterations (optimizing anchor box priors, box loss gains $\lambda_{box}$, classification loss gains $\lambda_{cls}$, and focal loss $\gamma$) specifically for small robotics obstacles.
+4. **Multi-Frame Temporal Fusion & Kalman Filtering:**
+   - In real-time video, passing single-frame bounding boxes through a 3D Constant Velocity Kalman Filter (or ByteTrack / SORT) smooths out bounding box height jitter, directly preventing erratic distance estimation fluctuations across consecutive frames.
+
+---
+
+## 6. Repository Directory Layout
 
 ```
 ├── configs/
@@ -180,7 +205,7 @@ Models were benchmarked on CPU (Intel Core Ultra 7 255H) across multiple edge op
 
 ---
 
-## 6. Installation & Quick Start
+## 7. Installation & Quick Start
 
 ### 1. Environment Setup
 ```bash
