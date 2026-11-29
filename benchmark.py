@@ -33,7 +33,7 @@ def run_benchmark(
     iterations: int = 40,
 ):
     print("=" * 75)
-    print("⚡ ERIC Robotics: Edge Optimization & Hardware Profiling Benchmark")
+    print(" ERIC Robotics: Edge Optimization & Hardware Profiling Benchmark")
     print(f"  • Baseline Weights: {weights}")
     print(f"  • Execution Device: {device.upper()}")
     print(f"  • Input Resolution: {imgsz}x{imgsz}")
@@ -103,7 +103,7 @@ def run_benchmark(
 
     # Print Formatted Markdown Table
     print("\n" + "=" * 75)
-    print("📊 BEFORE vs. AFTER OPTIMIZATION RESULTS:")
+    print(" BEFORE vs. AFTER OPTIMIZATION RESULTS:")
     print("=" * 75)
     header = f"| {'Configuration':<26} | {'Optimization':<35} | {'Precision':<9} | {'Size (MB)':<9} | {'Latency (ms)':<12} | {'FPS':<6} |"
     sep = f"|{'-'*28}|{'-'*37}|{'-'*11}|{'-'*11}|{'-'*14}|{'-'*8}|"
@@ -123,7 +123,7 @@ def run_benchmark(
     opt_lat = results[3]["Latency (ms)"]
     speedup = base_lat / opt_lat if opt_lat > 0 else 1.0
 
-    print(f"\n💡 Summary of Optimization Gains:")
+    print(f"\n Summary of Optimization Gains:")
     print(f"  • Model Size Reduction: {base_size:.2f} MB -> {opt_size:.2f} MB ({size_reduction:.1f}% reduction)")
     print(f"  • Latency Speedup:       {base_lat:.2f} ms -> {opt_lat:.2f} ms ({speedup:.2f}x speedup)")
     print(f"  • Peak Edge Throughput:  {results[3]['Throughput (FPS)']:.1f} FPS")

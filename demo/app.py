@@ -30,11 +30,11 @@ from src.utils.visualization import draw_detections
 
 st.set_page_config(
     page_title="ERIC Robotics — Perception & Distance Estimation",
-    page_icon="🤖",
+    page_icon="",
     layout="wide",
 )
 
-st.title("🤖 ERIC Robotics: Autonomous Perception & Monocular Distance Estimation")
+st.title(" ERIC Robotics: Autonomous Perception & Monocular Distance Estimation")
 st.markdown(
     """
     **Candidate:** Nakshatra Rane | **Contact:** nakshatrarane503@gmail.com | +91 8530111840  
@@ -43,7 +43,7 @@ st.markdown(
 )
 
 # Sidebar Configuration
-st.sidebar.header("⚙️ Perception Parameters")
+st.sidebar.header(" Perception Parameters")
 weights_choice = st.sidebar.selectbox(
     "Model Checkpoint",
     options=["weights/best.pt", "weights/optimized/best.onnx", "weights/optimized/best_int8.onnx"],
@@ -66,9 +66,9 @@ bev_transformer = BirdEyeViewTransformer(image_size=(1280, 720), bev_size=(500, 
 
 # Tabs
 tab1, tab2, tab3 = st.tabs([
-    "📸 Live 3D Perception & BEV Radar",
-    "⚡ Edge Benchmarking (Before vs. After)",
-    "📐 Geometry & Mathematical Derivations",
+    " Live 3D Perception & BEV Radar",
+    " Edge Benchmarking (Before vs. After)",
+    " Geometry & Mathematical Derivations",
 ])
 
 # -------------------------------------------------------------
@@ -99,14 +99,14 @@ with tab1:
 
         col1, col2 = st.columns([1.6, 1.0])
         with col1:
-            st.markdown("### 📷 Camera View with HUD Annotations")
+            st.markdown("###  Camera View with HUD Annotations")
             st.image(cv2.cvtColor(annotated_bgr, cv2.COLOR_BGR2RGB), use_container_width=True)
 
         with col2:
-            st.markdown("### 🛰️ Bird's-Eye View (BEV) 2D Radar")
+            st.markdown("###  Bird's-Eye View (BEV) 2D Radar")
             st.image(cv2.cvtColor(bev_canvas, cv2.COLOR_BGR2RGB), use_container_width=True)
 
-        st.markdown("#### 📋 Detected Obstacles Summary")
+        st.markdown("####  Detected Obstacles Summary")
         if detections:
             df = pd.DataFrame([
                 {
@@ -146,11 +146,11 @@ with tab2:
 
     col_a, col_b = st.columns(2)
     with col_a:
-        st.markdown("#### 🚀 Inference Throughput (FPS) — Higher is Better")
+        st.markdown("####  Inference Throughput (FPS) — Higher is Better")
         st.bar_chart(df_bench.set_index("Model Architecture")["Throughput (FPS)"])
 
     with col_b:
-        st.markdown("#### 💾 Model Footprint (MB) — Lower is Better")
+        st.markdown("####  Model Footprint (MB) — Lower is Better")
         st.bar_chart(df_bench.set_index("Model Architecture")["Size (MB)"])
 
 # -------------------------------------------------------------

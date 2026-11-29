@@ -38,7 +38,7 @@ def run_inference(
     max_images: int = 15,
 ):
     print("=" * 65)
-    print("🤖 ERIC Robotics: End-to-End Perception & Distance Estimation")
+    print(" ERIC Robotics: End-to-End Perception & Distance Estimation")
     print(f"  • Model:            {weights}")
     print(f"  • Input Source:     {source}")
     print(f"  • Output Directory: {output_dir}")
@@ -90,8 +90,8 @@ def run_inference(
         print(f"[{i:02d}/{len(image_files):02d}] {img_file.name[:30]:30s} -> Found: {summary_str}")
 
     print("\n" + "=" * 65)
-    print(f"✅ Inference Complete! Processed {len(image_files)} images, found {total_detections} obstacles.")
-    print(f"📁 Annotated frames saved to: {out_path.resolve()}")
+    print(f" Inference Complete! Processed {len(image_files)} images, found {total_detections} obstacles.")
+    print(f" Annotated frames saved to: {out_path.resolve()}")
     print("=" * 65)
 
 

@@ -26,7 +26,7 @@ def train(
     name: str = "yolo11_robotics",
 ):
     print("=" * 60)
-    print("🚀 Starting YOLO11 Fine-Tuning for Robotics Navigation")
+    print(" Starting YOLO11 Fine-Tuning for Robotics Navigation")
     print(f"  • Model checkpoint: {model_name}")
     print(f"  • Dataset config:   {data_yaml}")
     print(f"  • Epochs:           {epochs}")
@@ -73,13 +73,13 @@ def train(
     )
 
     print("\n" + "=" * 60)
-    print("✅ Training Complete!")
+    print(" Training Complete!")
     best_weights = Path(project) / name / "weights" / "best.pt"
     print(f"  • Best weights saved to: {best_weights}")
     print("=" * 60)
 
     # 3. Run validation evaluation on the validation split
-    print("\n🔍 Running final evaluation on validation set...")
+    print("\n Running final evaluation on validation set...")
     metrics = model.val()
     print(f"  • mAP50:    {metrics.box.map50:.4f}")
     print(f"  • mAP50-95: {metrics.box.map:.4f}")

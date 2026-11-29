@@ -48,7 +48,7 @@ class EdgeOptimizer:
         """
         Exports PyTorch YOLO11 model to ONNX format with graph optimization.
         """
-        print(f"\n📦 Exporting {self.pt_weights.name} to ONNX (half={half})...")
+        print(f"\n Exporting {self.pt_weights.name} to ONNX (half={half})...")
         model = YOLO(str(self.pt_weights))
         onnx_file = model.export(
             format="onnx",
@@ -65,7 +65,7 @@ class EdgeOptimizer:
             onnx_file = str(dst_path)
 
         size_mb = os.path.getsize(onnx_file) / (1024 * 1024)
-        print(f"✅ ONNX exported to: {onnx_file} ({size_mb:.2f} MB)")
+        print(f" ONNX exported to: {onnx_file} ({size_mb:.2f} MB)")
         return Path(onnx_file)
 
     def quantize_onnx_int8(self, onnx_path: Union[str, Path]) -> Path:
@@ -78,7 +78,7 @@ class EdgeOptimizer:
         onnx_path = Path(onnx_path)
         int8_path = self.output_dir / f"{onnx_path.stem}_int8.onnx"
 
-        print(f"\n⚡ Applying Dynamic INT8 Quantization: {onnx_path.name} -> {int8_path.name}...")
+        print(f"\n Applying Dynamic INT8 Quantization: {onnx_path.name} -> {int8_path.name}...")
         quantize_dynamic(
             model_input=str(onnx_path),
             model_output=str(int8_path),
@@ -88,7 +88,7 @@ class EdgeOptimizer:
         orig_size = os.path.getsize(onnx_path) / (1024 * 1024)
         q_size = os.path.getsize(int8_path) / (1024 * 1024)
         reduction = (1 - (q_size / orig_size)) * 100
-        print(f"✅ Quantized model saved: {int8_path.name} ({q_size:.2f} MB, {reduction:.1f}% size reduction)")
+        print(f" Quantized model saved: {int8_path.name} ({q_size:.2f} MB, {reduction:.1f}% size reduction)")
         return int8_path
 
     def prune_pytorch_model(self, amount: float = 0.30) -> Tuple[torch.nn.Module, Path]:
@@ -96,7 +96,7 @@ class EdgeOptimizer:
         Applies L1-unstructured weight pruning to convolutional layers.
         Removes `amount` (e.g. 30%) of the smallest magnitude weights.
         """
-        print(f"\n✂️ Applying L1-Norm Unstructured Pruning ({int(amount * 100)}% sparsity)...")
+        print(f"\n Applying L1-Norm Unstructured Pruning ({int(amount * 100)}% sparsity)...")
         yolo_wrapper = YOLO(str(self.pt_weights))
         model = copy.deepcopy(yolo_wrapper.model)
 
@@ -116,7 +116,7 @@ class EdgeOptimizer:
         pruned_path = self.output_dir / f"{self.pt_weights.stem}_pruned_{int(amount*100)}pct.pt"
         torch.save(model.state_dict(), str(pruned_path))
 
-        print(f"✅ Pruning applied: Global Conv/Linear Sparsity = {sparsity:.1f}%")
+        print(f" Pruning applied: Global Conv/Linear Sparsity = {sparsity:.1f}%")
         print(f"   Saved pruned state dict to: {pruned_path.name}")
         return model, pruned_path
 
