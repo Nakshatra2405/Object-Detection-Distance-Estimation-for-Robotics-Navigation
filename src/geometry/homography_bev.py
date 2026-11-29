@@ -1,14 +1,14 @@
 """
 src/geometry/homography_bev.py
 ------------------------------
-Bird's-Eye View (BEV) / Inverse Perspective Mapping (IPM) for Robotics Navigation.
+Bird's-Eye View (BEV) / Metric Radar Mapping for Robotics Navigation.
 
-Warps front-facing perspective camera frames into a top-down orthographic
-road plane for robotic path planning and obstacle occupancy mapping.
-
-Math:
-    [x_bev, y_bev, 1]^T ~ H * [u, v, 1]^T
-where H in R^{3x3} is computed from 4 coplanar ground control points via DLT.
+Provides:
+1. 3D Metric Radar Projection: Projects obstacles onto an orthographic top-down
+   radar canvas using estimated (X, Z) spatial coordinates in metres. Works for
+   both ground obstacles (cones, barriers) and elevated objects (stop signs).
+2. Homography Image Warping (IPM): Warps ground-plane perspective road surface
+   into orthographic top-down projection via 3x3 homography matrix H.
 """
 
 from __future__ import annotations
@@ -20,71 +20,52 @@ import numpy as np
 
 class BirdEyeViewTransformer:
     """
-    Inverse Perspective Mapping (IPM) transformer.
+    Bird's-Eye View (BEV) and 2D Metric Radar Transformer.
 
     Parameters
     ----------
     image_size : tuple of int
-        (width, height) of the input perspective image (e.g. (1280, 720)).
+        (width, height) of the camera frame (e.g. (1280, 720)).
     bev_size : tuple of int
-        (width, height) of the resulting top-down BEV image (e.g. (600, 800)).
-    src_points : np.ndarray, optional
-        4 source trapezoidal points in camera perspective [top-left, top-right, bottom-right, bottom-left].
-    dst_points : np.ndarray, optional
-        4 destination rectangle points in orthographic top-down coordinates.
+        (width, height) of the resulting top-down BEV radar canvas.
+    max_range_m : float
+        Maximum radar forward range in metres (default 40.0m).
     """
 
     def __init__(
         self,
         image_size: Tuple[int, int] = (1280, 720),
-        bev_size: Tuple[int, int] = (600, 800),
-        src_points: Optional[np.ndarray] = None,
-        dst_points: Optional[np.ndarray] = None,
+        bev_size: Tuple[int, int] = (500, 600),
+        max_range_m: float = 40.0,
     ) -> None:
         self.img_w, self.img_h = image_size
         self.bev_w, self.bev_h = bev_size
+        self.max_range_m = max_range_m
 
-        # Default source trapezoid for a standard forward-facing autonomous driving camera
-        if src_points is None:
-            self.src_points = np.float32([
-                [self.img_w * 0.40, self.img_h * 0.55],  # Top-left (horizon)
-                [self.img_w * 0.60, self.img_h * 0.55],  # Top-right
-                [self.img_w * 0.90, self.img_h * 0.95],  # Bottom-right (near robot)
-                [self.img_w * 0.10, self.img_h * 0.95],  # Bottom-left
-            ])
-        else:
-            self.src_points = np.float32(src_points)
+        # Pixels per metre scaling
+        # Reserve bottom 50px for robot representation
+        usable_height = self.bev_h - 60
+        self.scale_px_per_m = usable_height / self.max_range_m
 
-        # Default destination top-down bird's-eye view rectangle
-        if dst_points is None:
-            pad_x = self.bev_w * 0.20
-            self.dst_points = np.float32([
-                [pad_x, 0],                            # Top-left (far)
-                [self.bev_w - pad_x, 0],               # Top-right
-                [self.bev_w - pad_x, self.bev_h],      # Bottom-right (robot base)
-                [pad_x, self.bev_h],                   # Bottom-left
-            ])
-        else:
-            self.dst_points = np.float32(dst_points)
+        # Default source trapezoid for planar road homography
+        self.src_points = np.float32([
+            [self.img_w * 0.40, self.img_h * 0.55],
+            [self.img_w * 0.60, self.img_h * 0.55],
+            [self.img_w * 0.90, self.img_h * 0.95],
+            [self.img_w * 0.10, self.img_h * 0.95],
+        ])
+        pad_x = self.bev_w * 0.20
+        self.dst_points = np.float32([
+            [pad_x, 0],
+            [self.bev_w - pad_x, 0],
+            [self.bev_w - pad_x, self.bev_h],
+            [pad_x, self.bev_h],
+        ])
 
-        # Compute 3x3 Homography Matrix and its inverse
         self.H = cv2.getPerspectiveTransform(self.src_points, self.dst_points)
-        self.H_inv = cv2.getPerspectiveTransform(self.dst_points, self.src_points)
 
     def warp_image(self, image: np.ndarray) -> np.ndarray:
-        """
-        Warp a perspective image into Bird's-Eye View.
-
-        Parameters
-        ----------
-        image : np.ndarray
-            Input BGR image (H x W x 3).
-
-        Returns
-        -------
-        np.ndarray
-            Top-down orthographic BEV image (bev_h x bev_w x 3).
-        """
+        """Warp front-facing camera frame to Bird's-Eye View."""
         return cv2.warpPerspective(
             image,
             self.H,
@@ -94,66 +75,91 @@ class BirdEyeViewTransformer:
             borderValue=(0, 0, 0),
         )
 
-    def transform_points(self, points: Union[np.ndarray, list]) -> np.ndarray:
-        """
-        Transform 2D points from perspective coordinates to BEV coordinates.
-
-        Parameters
-        ----------
-        points : array-like of shape (N, 2)
-            List or array of (u, v) points in the original image.
-
-        Returns
-        -------
-        np.ndarray
-            Transformed points of shape (N, 2) in BEV coordinates.
-        """
-        pts = np.float32(points).reshape(-1, 1, 2)
-        transformed = cv2.perspectiveTransform(pts, self.H)
-        return transformed.reshape(-1, 2)
-
     def project_detections_to_bev(
         self,
         detections: List[dict],
         bev_canvas: Optional[np.ndarray] = None,
     ) -> np.ndarray:
         """
-        Draws obstacle contact locations and distance concentric rings onto
-        a 2D bird's-eye view radar map.
+        Projects obstacles onto the 2D Top-Down Metric Radar Map using their
+        estimated (lateral_x_m, depth_z_m) physical coordinates.
         """
         if bev_canvas is None:
             canvas = np.zeros((self.bev_h, self.bev_w, 3), dtype=np.uint8)
         else:
             canvas = bev_canvas.copy()
 
-        # Draw distance range rings (e.g. 5m, 10m, 20m equivalents)
         center_x = self.bev_w // 2
-        robot_y = self.bev_h - 20
-        # Robot position indicator
-        cv2.circle(canvas, (center_x, robot_y), 8, (0, 255, 0), -1)
-        cv2.putText(canvas, "ROBOT", (center_x - 24, robot_y + 15), cv2.FONT_HERSHEY_SIMPLEX, 0.4, (0, 255, 0), 1)
+        robot_y = self.bev_h - 40
 
-        # Concentric distance circles
-        for r_m, r_px in [(5, 180), (10, 360), (15, 540)]:
-            cv2.ellipse(canvas, (center_x, robot_y), (r_px, r_px), 0, 180, 360, (50, 50, 50), 1)
-            cv2.putText(canvas, f"{r_m}m", (center_x + 8, robot_y - r_px + 12), cv2.FONT_HERSHEY_SIMPLEX, 0.35, (100, 100, 100), 1)
+        # Draw dark grid lines
+        for x_step in range(50, self.bev_w, 50):
+            cv2.line(canvas, (x_step, 0), (x_step, self.bev_h), (25, 25, 25), 1)
+        for y_step in range(50, self.bev_h, 50):
+            cv2.line(canvas, (0, y_step), (self.bev_w, y_step), (25, 25, 25), 1)
 
-        # Plot each detection's ground contact point (bottom-center of bounding box)
-        for det in detections:
-            x1, y1, x2, y2 = det["bbox_xyxy"]
-            bottom_center = [(x1 + x2) / 2.0, y2]
-            bev_pt = self.transform_points([bottom_center])[0]
-            bx, by = int(bev_pt[0]), int(bev_pt[1])
-
-            if 0 <= bx < self.bev_w and 0 <= by < self.bev_h:
-                color = (0, 140, 255) if "Cone" in det.get("class_name", "") else (0, 0, 255)
-                cv2.circle(canvas, (bx, by), 6, color, -1)
+        # Draw concentric distance rings (5m, 10m, 20m, 30m)
+        ranges = [5, 10, 20, 30]
+        for r_m in ranges:
+            r_px = int(r_m * self.scale_px_per_m)
+            if robot_y - r_px > 0:
+                cv2.ellipse(canvas, (center_x, robot_y), (r_px, r_px), 0, 180, 360, (55, 55, 55), 1, cv2.LINE_AA)
                 cv2.putText(
                     canvas,
-                    det.get("annotation_text", ""),
-                    (bx + 8, by - 4),
+                    f"{r_m}m",
+                    (center_x + 8, robot_y - r_px + 14),
                     cv2.FONT_HERSHEY_SIMPLEX,
-                    0.4,
+                    0.38,
+                    (110, 110, 110),
+                    1,
+                    cv2.LINE_AA,
+                )
+
+        # Draw Field of View (FOV) cone lines (~75 deg horizontal)
+        fov_rad = np.radians(37.5)
+        fov_len = min(robot_y, int(self.max_range_m * self.scale_px_per_m))
+        fov_dx = int(fov_len * np.tan(fov_rad))
+        cv2.line(canvas, (center_x, robot_y), (center_x - fov_dx, robot_y - fov_len), (40, 60, 40), 1, cv2.LINE_AA)
+        cv2.line(canvas, (center_x, robot_y), (center_x + fov_dx, robot_y - fov_len), (40, 60, 40), 1, cv2.LINE_AA)
+
+        # Draw Robot footprint (chassis & heading arrow)
+        cv2.rectangle(canvas, (center_x - 14, robot_y - 12), (center_x + 14, robot_y + 16), (0, 200, 0), -1)
+        # Front bumper / heading arrow
+        cv2.line(canvas, (center_x, robot_y - 12), (center_x, robot_y - 24), (0, 255, 0), 2, cv2.LINE_AA)
+        cv2.circle(canvas, (center_x, robot_y - 24), 3, (0, 255, 0), -1)
+        cv2.putText(canvas, "ROBOT", (center_x - 22, robot_y + 30), cv2.FONT_HERSHEY_SIMPLEX, 0.42, (0, 255, 0), 1)
+
+        # Plot each detection onto the radar
+        for det in detections:
+            x_m = det.get("lateral_x_m", 0.0)
+            z_m = det.get("depth_z_m", 5.0)
+
+            # Map (x_m, z_m) to radar pixel coordinates (px, py)
+            px = int(center_x + (x_m * self.scale_px_per_m))
+            py = int(robot_y - (z_m * self.scale_px_per_m))
+
+            # Clamp or check bounds
+            if 0 <= py < self.bev_h and 0 <= px < self.bev_w:
+                cls_name = det.get("class_name", "")
+                if "Cone" in cls_name:
+                    color = (0, 140, 255)  # Orange
+                elif "Barricade" in cls_name:
+                    color = (0, 215, 255)  # Amber
+                else:
+                    color = (30, 30, 240)  # Red (Sign)
+
+                # Obstacle marker & halo
+                cv2.circle(canvas, (px, py), 7, color, -1, cv2.LINE_AA)
+                cv2.circle(canvas, (px, py), 11, (255, 255, 255), 1, cv2.LINE_AA)
+
+                # Label text
+                label = det.get("annotation_text", "")
+                cv2.putText(
+                    canvas,
+                    label,
+                    (max(5, min(self.bev_w - 110, px + 12)), max(15, min(self.bev_h - 10, py + 4))),
+                    cv2.FONT_HERSHEY_SIMPLEX,
+                    0.38,
                     (255, 255, 255),
                     1,
                     cv2.LINE_AA,
